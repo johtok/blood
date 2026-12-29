@@ -26,7 +26,7 @@ priv fn project_target_spec_no_alloc(s: TargetSpec) -> (TargetProfile, ParsedEnv
 }
 
 test "TargetSpec covers all 20 distinct targets with zero-alloc projections and Pack roundtrip" {
-    let specs: [TargetSpec; 20] = [
+    let specs: [TargetSpec; 21] = [
         TargetSpec.macos(.Aarch64), TargetSpec.macos(.X86_64),
         TargetSpec.apple_app(.Ios(.Device)), TargetSpec.apple_app(.Ios(.Simulator)),
         TargetSpec.apple_app(.MacCatalyst),
@@ -38,6 +38,7 @@ test "TargetSpec covers all 20 distinct targets with zero-alloc projections and 
         TargetSpec.windows(.X86_64), TargetSpec.windows(.Aarch64),
         .Android,
         TargetSpec.wasm32(.Freestanding), TargetSpec.wasm32(.WasiP1),
+        .Riscv32None,
     ]
     for i in 0..specs.len() {
         let s = specs[i]
@@ -45,6 +46,7 @@ test "TargetSpec covers all 20 distinct targets with zero-alloc projections and 
         let want_cpu: Option<str> = match p.arch {
             .X86_64 => .Some("-march=x86-64-v3"),
             .Wasm32 => .Some("-msimd128"),
+            .Riscv32 => .Some("-march=rv32imac"),
             .Aarch64 if p.os is .Linux => .Some("-march=armv8.2-a+dotprod+lse"),
             .Aarch64 if p.os is .Windows => .Some("-march=armv8-a+lse+crypto"),
             .Aarch64 if apple_os_runs_on_mac(p.os) => .Some("-mcpu=apple-m1"),
@@ -57,8 +59,11 @@ test "TargetSpec covers all 20 distinct targets with zero-alloc projections and 
         assert p == target_profile(s.llvm_target())
         assert target_from_name_or_triple(s.triple()) == .Some(s)
         assert (env is .Musl) == (s is .Linux { libc: .Musl, .. })
-        if !(env is .Musl) {
+        if !(env is .Musl || env is .Elf) {
             assert env == triple_default_env(p.os)
+            assert TargetSpec.from_llvm(s.llvm_target()) == s
+        } else if env is .Elf {
+            assert p.is_freestanding()
             assert TargetSpec.from_llvm(s.llvm_target()) == s
         }
         let raw: buf<u8> = std.buf.new<u8>()
