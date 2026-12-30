@@ -361,6 +361,7 @@ priv fn write_unit_runtime(rt: RtInput, image: CrashImage) -> str fails { BodyGa
         return match target {
             LlvmTarget.Wasm32Unknown => rt.emit_wasm_rt_ir()?
             LlvmTarget.Riscv32None => rt.emit_riscv32_rt_ir()?
+            LlvmTarget.Thumbv7emNone => rt.emit_cortexm_rt_ir()?
             _ => fail BodyGap { reason: "no freestanding page source for target ${rt.target}" }
         }
     }

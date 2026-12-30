@@ -203,6 +203,7 @@ pub enum LlvmTarget {
     Aarch64WatchosSimulator,
     Aarch64Android,
     Riscv32None,
+    Thumbv7emNone,
 }
 
 /// The instruction set a target's emitted code runs on.
@@ -212,15 +213,17 @@ pub enum TargetArch {
     X86_64,
     Wasm32,
     Riscv32,
+    Thumb,
 }
 
-/// The canonical LLVM architecture token (`aarch64`, `x86_64`, `wasm32`, `riscv32`).
+/// The canonical LLVM architecture token (`aarch64`, `x86_64`, `wasm32`, `riscv32`, `thumb`).
 pub fn TargetArch.llvm_name(a: TargetArch) -> str {
     match a {
         TargetArch.Aarch64 => "aarch64",
         TargetArch.X86_64 => "x86_64",
         TargetArch.Wasm32 => "wasm32",
         TargetArch.Riscv32 => "riscv32",
+        TargetArch.Thumb => "thumb",
     }
 }
 
@@ -335,8 +338,8 @@ pub struct TargetProfile {
     endian: Endian,
 }
 
-/// All nineteen machine profiles in canonical order, projected from [[TargetSpec.profile]].
-pub const TARGET_PROFILES: [TargetProfile; 19] = [
+/// All twenty machine profiles in canonical order, projected from [[TargetSpec.profile]].
+pub const TARGET_PROFILES: [TargetProfile; 20] = [
     target_profile(.Aarch64MacOs), target_profile(.X86_64MacOs),
     target_profile(.X86_64Linux), target_profile(.Aarch64Linux),
     target_profile(.X86_64Windows), target_profile(.Aarch64Windows),
@@ -346,7 +349,7 @@ pub const TARGET_PROFILES: [TargetProfile; 19] = [
     target_profile(.Aarch64TvosSimulator), target_profile(.Aarch64Xros),
     target_profile(.Aarch64XrosSimulator), target_profile(.Aarch64Watchos),
     target_profile(.Aarch64WatchosSimulator), target_profile(.Aarch64Android),
-    target_profile(.Riscv32None),
+    target_profile(.Riscv32None), target_profile(.Thumbv7emNone),
 ]
 
 /// The `TargetProfile` for `t`, projected via [[TargetSpec.profile]] with zero heap allocation.
@@ -377,6 +380,7 @@ priv fn target_names(t: LlvmTarget) -> (str, str) {
             ("watchos-sim-arm64", "arm64-apple-watchos10.4-simulator"),
         LlvmTarget.Aarch64Android => ("android-arm64", "aarch64-unknown-linux-android28"),
         LlvmTarget.Riscv32None => ("riscv32-none", "riscv32-unknown-none-elf"),
+        LlvmTarget.Thumbv7emNone => ("cortex-m4f", "thumbv7em-unknown-none-eabihf"),
     }
 }
 
@@ -574,6 +578,7 @@ pub enum TargetSpec {
     Android,
     Wasm32(WasmEnv),
     Riscv32None,
+    Thumbv7emNone,
 }
 
 impl std.Hash for TargetSpec {
@@ -617,6 +622,7 @@ pub fn TargetSpec.from_llvm(t: LlvmTarget) -> TargetSpec {
         .Aarch64WatchosSimulator => TargetSpec.apple_app(.WatchOs(.Simulator)),
         .Aarch64Android => .Android,
         .Riscv32None => .Riscv32None,
+        .Thumbv7emNone => .Thumbv7emNone,
     }
 }
 
@@ -642,6 +648,7 @@ pub fn TargetSpec.llvm_target(s: TargetSpec) -> LlvmTarget {
         .Wasm32(.Freestanding) => .Wasm32Unknown,
         .Wasm32(.WasiP1) => .Wasm32Wasi,
         .Riscv32None => .Riscv32None,
+        .Thumbv7emNone => .Thumbv7emNone,
     }
 }
 
@@ -655,6 +662,7 @@ pub fn TargetSpec.arch(s: TargetSpec) -> TargetArch {
         .Darwin(.App) | .Android => .Aarch64,
         .Wasm32 => .Wasm32,
         .Riscv32None => .Riscv32,
+        .Thumbv7emNone => .Thumb,
     }
 }
 
@@ -662,7 +670,7 @@ pub fn TargetSpec.arch(s: TargetSpec) -> TargetArch {
 pub fn TargetSpec.obj_format(s: TargetSpec) -> ObjFormat {
     match s {
         .Darwin => .MachO,
-        .Linux | .Android | .Riscv32None => .Elf,
+        .Linux | .Android | .Riscv32None | .Thumbv7emNone => .Elf,
         .Windows => .Coff,
         .Wasm32 => .Wasm,
     }
@@ -676,7 +684,7 @@ priv fn TargetSpec.errno(s: TargetSpec) -> ErrnoKind {
         .Windows => .MsvcErrno,
         .Android => .BionicErrno,
         .Wasm32(.WasiP1) => .WasiWeakLocation,
-        .Wasm32(.Freestanding) | .Riscv32None => .FreestandingStub,
+        .Wasm32(.Freestanding) | .Riscv32None | .Thumbv7emNone => .FreestandingStub,
     }
 }
 
@@ -689,7 +697,7 @@ pub fn TargetSpec.env(s: TargetSpec) -> ParsedEnv {
         .Windows => .Msvc,
         .Android => .Android,
         .Wasm32 => .Wasm,
-        .Riscv32None => .Elf,
+        .Riscv32None | .Thumbv7emNone => .Elf,
     }
 }
 
@@ -707,6 +715,7 @@ pub fn TargetSpec.default_cpu_flag(s: TargetSpec) -> Option<str> {
         .Android => .None,
         .Wasm32 => .Some("-msimd128"),
         .Riscv32None => .Some("-march=rv32imac"),
+        .Thumbv7emNone => .Some("-mcpu=cortex-m4"),
     }
 }
 
@@ -728,7 +737,7 @@ priv fn apple_app_os(app: AppleApp) -> TargetOsKind {
 /// The `TargetProfile` for `s`, projected directly with zero heap allocation.
 pub fn TargetSpec.profile(s: TargetSpec) -> TargetProfile {
     let arch = s.arch()
-    let ptr_width: PtrWidth = match arch { .Aarch64 | .X86_64 => .B64, .Wasm32 | .Riscv32 => .B32 }
+    let ptr_width: PtrWidth = match arch { .Aarch64 | .X86_64 => .B64, .Wasm32 | .Riscv32 | .Thumb => .B32 }
     let (os, c_abi, c_narrow_int_ext, c_bool_ext, weak_strategy, blame_section): (
         TargetOsKind, CAbi, CNarrowIntExt, CBoolExt, WeakStrategy, BlameSection,
     ) = match s {
@@ -752,7 +761,7 @@ pub fn TargetSpec.profile(s: TargetSpec) -> TargetProfile {
             (.Unknown, .Wasm32, .SignZeroExt, .ZeroExt, .WasmWeak, .Omitted),
         .Wasm32(.WasiP1) =>
             (.Wasi, .Wasm32, .SignZeroExt, .ZeroExt, .WasmWeak, .DotBloodBlame),
-        .Riscv32None =>
+        .Riscv32None | .Thumbv7emNone =>
             (.Unknown, .Ilp32, .SignZeroExt, .ZeroExt, .ElfComdat, .Omitted),
     }
     TargetProfile {
@@ -767,7 +776,7 @@ pub fn TargetSpec.triple(s: TargetSpec) -> str {
     match s {
         .Linux { arch: .X86_64, libc: .Musl } => "x86_64-unknown-linux-musl",
         .Linux { arch: .Aarch64, libc: .Musl } => "aarch64-unknown-linux-musl",
-        .Linux { libc: .Gnu, .. } | .Darwin | .Windows | .Android | .Wasm32 | .Riscv32None =>
+        .Linux { libc: .Gnu, .. } | .Darwin | .Windows | .Android | .Wasm32 | .Riscv32None | .Thumbv7emNone =>
             target_names(s.llvm_target()).1,
     }
 }
@@ -934,6 +943,9 @@ priv fn triple_shortcut(name: str) -> Option<LlvmTarget> {
     if name == "wasi" || name == "wasip1" { return .Some(LlvmTarget.Wasm32Wasi) }
     if name == "riscv32" || name == "riscv32imac-none" || name == "riscv32imac-unknown-none-elf" {
         return .Some(LlvmTarget.Riscv32None)
+    }
+    if name == "thumbv7em-none-eabihf" || name == "thumbv7em-unknown-none-eabihf" || name == "cortex-m4" || name == "cortex-m4f" {
+        return .Some(LlvmTarget.Thumbv7emNone)
     }
     for p in TARGET_PROFILES {
         if p.triple() == name {

@@ -1,0 +1,56 @@
+/// Bare-metal ARM Cortex-M4F (`thumbv7em-none-eabihf`) static-RAM page source and entry seam
+/// over `compiler/llvm/runtime/freestanding.blood`.
+///
+/// Supplies linker-defined `@__blood_heap_start` and `@__blood_heap_end` bounds so the
+/// freestanding 32-bit allocator runs inside a fixed SRAM region with zero OS imports and zero
+/// libc dependencies.
+namespace compiler;
+
+/// Freestanding ARM Cortex-M4F runtime emission seam for `RtInput`.
+pub trait CortexMRtEmit {
+    /// Emit the self-contained bare-metal `thumbv7em-none-eabihf` runtime IR (`rt.ll`).
+    fn emit_cortexm_rt_ir(rt: Self) -> str fails { BodyGap }
+}
+
+impl CortexMRtEmit for RtInput {
+    fn emit_cortexm_rt_ir(rt: RtInput) -> str fails { BodyGap } {
+        cortexm_rt_ir(rt)?
+    }
+}
+
+priv fn cortexm_rt_ir(rt: RtInput) -> str fails { BodyGap } {
+    if rt.mode is RtMode.Shared {
+        fail BodyGap { reason: "shared runtime is supplied by the host" }
+    }
+    if rt.target.trim() != rt.target
+        || !(target_from_name_or_triple(rt.target) is .Some(.Thumbv7emNone))
+    {
+        fail BodyGap { reason: "bare-metal Cortex-M4F runtime requires thumbv7em-none-eabihf, got ${rt.target}" }
+    }
+    freestanding_rt_ir(rt, LlvmTarget.Thumbv7emNone, cortexm_static_heap_page_source())?
+}
+
+/// Static-SRAM page source for bare-metal `thumbv7em-none-eabihf`: starts at linker symbol
+/// `@__blood_heap_start` and permits growth up to `@__blood_heap_end`.
+priv fn cortexm_static_heap_page_source() -> FreestandingPageSource {
+    FreestandingPageSource {
+        intrinsics: [],
+        global_decls: "@__blood_heap_start = external hidden global i8\n@__blood_heap_end = external hidden global i8\n",
+        heap_base_sym: "@__blood_heap_start",
+        grow_to_blocks: [
+            ("entry", [
+                "%hi = icmp ugt i64 %end64, 4294967280",
+                "br i1 %hi, label %fail, label %chk",
+            ]),
+            ("chk", [
+                "%end_lim32 = ptrtoint ptr @__blood_heap_end to i32",
+                "%end_lim = zext i32 %end_lim32 to i64",
+                "%over = icmp ugt i64 %end64, %end_lim",
+                "br i1 %over, label %fail, label %ok",
+            ]),
+            ("ok", ["ret i1 true"]),
+            ("fail", ["ret i1 false"]),
+        ],
+        fresh_pages: FreestandingPageZero.Uninitialized,
+    }
+}

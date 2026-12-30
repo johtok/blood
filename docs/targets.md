@@ -29,6 +29,7 @@ The compiler reads every target from `TARGET_PROFILES` in
 | `watchos-sim-arm64` | `arm64-apple-watchos10.4-simulator` | `staticlib`, `ir` | Cross-compile on macOS (Xcode SDK) |
 | `android-arm64` | `aarch64-unknown-linux-android28` | `exe`, `cdylib`, `dylib`, `ir` | Cross-compile (Android NDK API 28+, no `staticlib`) |
 | `riscv32-none` | `riscv32-unknown-none-elf` | `ir` (bare-metal ELF via `clang` + `ld.lld`) | Experimental bare-metal RV32IMAC (static SRAM heap) |
+| `cortex-m4f` | `thumbv7em-unknown-none-eabihf` | `ir` (bare-metal ELF via `clang` + `ld.lld`) | Experimental bare-metal ARM Cortex-M4F (static SRAM heap) |
 
 ## Other accepted spellings
 
